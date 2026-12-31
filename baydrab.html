@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>بيضرب؟</title>
+<style>
+:root{color-scheme:light;--bg:#f2f1fb;--card:#fff;--ink:#1d1840;--hot:#c81e54;--go:#4b32d6}
+@media(prefers-color-scheme:dark){:root{color-scheme:dark;--bg:#14112b;--card:#201c40;--ink:#f1efff;--hot:#ff5c8a;--go:#7c66ff}}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.7 system-ui,sans-serif;padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom)}
+main{max-width:520px;margin:auto;padding:16px}
+section,.card{display:block;background:var(--card);border-radius:14px;padding:12px 16px;margin:12px 0}
+label{display:block;margin:10px 0}
+input[type=text]{width:100%;box-sizing:border-box;padding:10px;font:inherit;border-radius:8px;border:1px solid #888;background:var(--card);color:var(--ink)}
+button{width:100%;padding:14px;border:0;border-radius:12px;background:var(--go);color:#fff;font:600 1.1rem system-ui,sans-serif}
+button:disabled{opacity:.45}
+#score{font-size:4rem;font-weight:800;color:var(--hot)}
+img{width:100%;border-radius:12px}
+</style>
+</head>
+<body>
+<main>
+<h1>بيضرب؟</h1>
+<label class="card">اختر المقطع<br><input id="f" type="file" accept="video/*"></label>
+<label><input type="checkbox" id="q1"> فيه نص واضح على الشاشة في أول ثانية</label>
+<label><input type="checkbox" id="q2"> يبدأ بسؤال أو مفاجأة أو نتيجة تشد</label>
+<label><input type="checkbox" id="q3"> فكرته وحدة وواضحة</label>
+<label><input type="checkbox" id="q4"> آخره يطلب تعليق أو مشاركة</label>
+<label>الوصف مع الهاشتاقات<input id="cap" type="text"></label>
+<button id="go" disabled>قيّم المقطع</button>
+<p id="msg" role="status"></p>
+<div id="out"></div>
+<p><small>تقييم بقواعد عامة، مو ذكاء اصطناعي ولا خوارزمية تيك توك. المقطع ما يطلع من جهازك.</small></p>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+const wait=(el,ev,ms)=>new Promise(ok=>{el.addEventListener(ev,ok,{once:true});setTimeout(ok,ms)});
+let M=null,sheet='',run=0;
+async function loudness(file){
+ try{
+  const ac=new (window.AudioContext||window.webkitAudioContext)();
+  const b=await ac.decodeAudioData(await file.arrayBuffer());
+  const d=b.getChannelData(0).subarray(0,b.sampleRate);
+  let s=0;for(const x of d)s+=x*x;ac.close();
+  return Math.sqrt(s/d.length);
+ }catch(e){return null}
+}
+const avg=(a,b)=>{let s=0;for(let i=0;i<a.length;i+=4)for(let j=0;j<3;j++)s+=Math.abs(a[i+j]-(b?b[i+j]:0));return s/(a.length*.75)};
+$('f').onchange=async e=>{
+ const file=e.target.files[0];if(!file)return;
+ const me=++run;M=null;$('go').disabled=true;$('out').textContent='';$('msg').textContent='أقرأ المقطع…';
+ const v=document.createElement('video');
+ v.muted=true;v.playsInline=true;v.preload='auto';v.style.cssText='position:fixed;width:1px;height:1px;opacity:0';
+ v.src=URL.createObjectURL(file);document.body.append(v);
+ try{
+  const meta=wait(v,'loadedmetadata',8000);v.load();await meta;
+  try{await v.play();v.pause()}catch(e){}
+  const d=v.duration,W=v.videoWidth,H=v.videoHeight;
+  if(!W||!isFinite(d))throw 0;
+  const c=document.createElement('canvas');c.width=1080;c.height=1280;
+  const g=c.getContext('2d');g.direction='ltr';g.fillRect(0,0,1080,1280);
+  const s=document.createElement('canvas');s.width=32;s.height=56;
+  const sg=s.getContext('2d',{willReadFrequently:true});
+  const ts=[.1,1.5,3,d*.45,d*.7,d-.3].map(t=>Math.max(0,Math.min(t,d-.1))).sort((a,b)=>a-b);
+  const px=[];
+  for(let i=0;i<6;i++){
+   const p=wait(v,'seeked',3000);v.currentTime=ts[i];await p;await new Promise(r=>setTimeout(r,150));
+   const x=i%3*360,y=Math.floor(i/3)*640,k=Math.min(360/W,640/H);
+   g.drawImage(v,x+(360-W*k)/2,y+(640-H*k)/2,W*k,H*k);
+   g.fillStyle='#000';g.fillRect(x,y,110,44);g.fillStyle='#fff';g.font='28px sans-serif';g.fillText(ts[i].toFixed(1)+'s',x+12,y+32);
+   if(i<3){sg.drawImage(v,0,0,32,56);px.push(sg.getImageData(0,0,32,56).data)}
+  }
+  const loud=await loudness(file);
+  if(me!==run)return;
+  M={d,W,H,loud,light:avg(px[0]),move:Math.max(avg(px[0],px[1]),avg(px[1],px[2]))};
+  sheet=c.toDataURL('image/jpeg',.8);
+  $('go').disabled=false;$('msg').textContent='جاهز، علّم على اللي ينطبق واضغط قيّم.';
+ }catch(e){if(me===run)$('msg').textContent='ما قدرت أقرأ المقطع، جرب مقطع ثاني بصيغة MP4.'}
+ finally{URL.revokeObjectURL(v.src);v.remove()}
+};
+$('go').onclick=()=>{
+ const m=M,cap=$('cap').value.trim(),q=i=>$('q'+i).checked;
+ const list=[
+  [q(1),14,'فيه نص من أول ثانية','حط نص كبير يشد من أول ثانية'],
+  [q(2),16,'البداية تشد','ابدأ بالنتيجة أو بسؤال، واحذف المقدمة'],
+  [m.move>=10,12,'أول ٣ ثواني فيها حركة','غيّر اللقطة أو قرّب الكاميرا قبل الثانية ٢'],
+  [m.light>=60,8,'الإضاءة زينة','أول لقطة غامقة، نوّرها'],
+  [q(3),12,'الفكرة واضحة','خل المقطع على فكرة وحدة'],
+  [m.d>=7&&m.d<=45,12,'الطول مناسب',m.d>45?'قصّه وشيل الثواني الفاضية':'طوّله شوي عشان توصل الفكرة'],
+  [m.H/m.W>=1.6,8,'مقاسه طولي','صوّره طولي 9:16'],
+  [Math.min(m.W,m.H)>=720,4,'الجودة زينة','ارفعه بجودة 1080'],
+  [q(4),8,'فيه طلب تفاعل','اختم بسؤال يخليهم يعلقون'],
+  [cap.includes('#'),6,'الوصف فيه هاشتاقات','اكتب وصف قصير مع ٣ هاشتاقات لمجالك']];
+ if(m.loud!==null)list.push([m.loud>.02,8,'الصوت يبدأ على طول','أول ثانية هادية، ابدأ الكلام أو الصوت فوراً']);
+ const sum=a=>a.reduce((t,x)=>t+x[1],0),n=Math.round(sum(list.filter(x=>x[0]))/sum(list)*100);
+ const out=$('out');out.textContent='';
+ const add=(tag,text,parent=out)=>{const el=document.createElement(tag);el.textContent=text;parent.append(el);return el};
+ const top=add('section','');add('div',n+'/100',top).id='score';add('b',n>=75?'فرصته زينة':n>=50?'يبي تعديل':'عدّله قبل تنزله',top);
+ const box=(title,ok)=>{const items=list.filter(x=>x[0]===ok);if(!items.length)return;const s=add('section','');add('b',title,s);const u=add('ul','',s);items.forEach(x=>add('li',ok?x[2]:x[3],u))};
+ box('وش الناقص ووش تزيد',false);box('الزين فيه',true);
+ const s=add('section','');add('p','تبي رأي ذكاء اصطناعي؟ اضغط مطولاً على الصورة واحفظها، وأرسلها لـ Claude مع الطلب.',s);
+ const img=add('img','',s);img.src=sheet;img.alt='ست لقطات من المقطع';
+ const text=`هذي ست لقطات من مقطع تيك توك مدته ${m.d.toFixed(0)} ثانية. الوصف: ${cap}\nقل لي بصراحة بيضرب أو لا، ووش الناقص ووش أزيد.`;
+ const b=add('button','انسخ الطلب',s);
+ b.onclick=async()=>{try{await navigator.clipboard.writeText(text);b.textContent='انتسخ'}catch(e){add('p',text,s)}};
+ top.scrollIntoView();
+};
+</script>
+</body>
+</html>
